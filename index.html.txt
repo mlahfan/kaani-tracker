@@ -1,0 +1,1364 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <title>Cyclone Kaani Live Tracker — Maldives Meteorological & Marine Telemetry</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- D3.js v7 for geospatial projection, zoom/pan, and sparklines -->
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <!-- Google Font: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            slatebg: '#060b14',
+            panel: '#0d1524',
+            panelBorder: '#1e293b',
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      background-color: #060b14;
+      color: #e2e8f0;
+      font-family: 'Inter', sans-serif;
+      overflow-x: hidden;
+    }
+
+    /* Subtle pulse animations for active storm and live telemetry indicators */
+    @keyframes pulseRing {
+      0% { transform: scale(0.85); opacity: 0.9; }
+      70% { transform: scale(1.65); opacity: 0; }
+      100% { transform: scale(1.65); opacity: 0; }
+    }
+
+    .storm-pulse {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pulseRing 2.4s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+    }
+
+    @keyframes spinCyclone {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(-360deg); }
+    }
+
+    .cyclone-spin {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: spinCyclone 8s linear infinite;
+    }
+
+    /* Custom scrollbar for dark meteorological UI */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #060b14;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #1e293b;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #334155;
+    }
+
+    /* Range slider styling */
+    input[type="range"] {
+      -webkit-appearance: none;
+      background: transparent;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      background: #1e293b;
+      border-radius: 999px;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      height: 18px;
+      width: 18px;
+      border-radius: 50%;
+      background: #f97316;
+      border: 2px solid #fff;
+      margin-top: -6px;
+      cursor: pointer;
+      box-shadow: 0 0 10px rgba(249, 115, 22, 0.65);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-orange-500/30 selection:text-orange-200">
+
+  <!-- TOP NATIONAL ALERT & LIVE CLOCK BANNER -->
+  <header class="sticky top-0 z-40 bg-[#080f1d]/95 backdrop-blur-md border-b border-slate-800/90 shadow-lg">
+    <!-- Alert Strip -->
+    <div class="bg-gradient-to-r from-orange-600/25 via-amber-500/20 to-red-600/25 border-b border-orange-500/40 px-3 sm:px-6 py-2">
+      <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+        <div class="flex items-center gap-2.5">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-orange-500/20 border border-orange-400/50 text-orange-300 font-bold tracking-wide uppercase text-[11px]">
+            <span class="w-2 h-2 rounded-full bg-orange-400 animate-ping"></span>
+            MET Yellow / Orange Cyclone Alert
+          </span>
+          <span class="font-medium text-slate-100">
+            Very Severe Cyclonic Storm <strong class="text-orange-300">KAANI</strong> • IMD Advisory No. 14 &amp; JTWC Warning No. 9
+          </span>
+        </div>
+        <div class="flex items-center gap-3 font-mono text-xs text-slate-300">
+          <span id="liveMvtClock" class="bg-slate-900/90 border border-slate-700/80 px-2.5 py-1 rounded-md text-cyan-300">--:--:-- MVT</span>
+          <span id="crossingCountdown" class="bg-red-950/70 border border-red-500/40 px-2.5 py-1 rounded-md text-red-200 font-semibold">Crossing: --h --m</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Navigation & Auto-Refresh Controls -->
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-orange-500 to-red-600 flex items-center justify-center shadow-md shadow-orange-500/20">
+            <svg class="w-5 h-5 text-white cyclone-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M12 3a9 9 0 0 1 9 9c0 3.5-2.5 6-6 6-2.5 0-4-1.5-4-3.5S12.5 11 14.5 11"/>
+              <path d="M12 21a9 9 0 0 1-9-9c0-3.5 2.5-6 6-6 2.5 0 4 1.5 4 3.5S11.5 13 9.5 13"/>
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-white flex items-center gap-2">
+              CYCLONE KAANI LIVE TRACKER
+              <span class="hidden sm:inline-block text-[11px] font-mono font-normal px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">1.5°N–3.0°N Corridor</span>
+            </h1>
+            <p class="text-[11px] sm:text-xs text-slate-400">Real-Time Trajectory Interpolation + Live Open-Meteo Atmospheric &amp; Marine Telemetry</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- View Tabs & Live Refresh Status -->
+      <div class="flex flex-wrap items-center justify-between lg:justify-end gap-2">
+        <nav class="inline-flex p-1 rounded-xl bg-slate-900/90 border border-slate-800" role="tablist">
+          <button id="tabBtnMap" onclick="switchViewTab('map')" class="tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition bg-orange-500 text-white shadow">
+            Trajectory &amp; Telemetry
+          </button>
+          <button id="tabBtnWindy" onclick="switchViewTab('windy')" class="tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition text-slate-300 hover:text-white">
+            Live Windy Radar
+          </button>
+          <button id="tabBtnTimings" onclick="switchViewTab('timings')" class="tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition text-slate-300 hover:text-white">
+            Atoll Timings &amp; SOS
+          </button>
+        </nav>
+
+        <div class="flex items-center gap-2 bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-1.5">
+          <span id="apiStatusDot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span id="autoRefreshLabel" class="text-[11px] font-mono text-slate-300">Auto-sync: 05:00</span>
+          <button onclick="fetchLiveTelemetry(true)" title="Refresh live weather & wave data now" class="ml-1 px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-cyan-300 text-[11px] font-semibold border border-slate-700 transition">
+            Refresh
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN CONTENT CONTAINER -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 space-y-5">
+
+    <!-- ==================== TAB 1: CUSTOM TRAJECTORY MAP & LIVE TELEMETRY ==================== -->
+    <section id="viewMap" class="space-y-5">
+
+      <!-- TOP METRIC STRIP: LIVE INTERPOLATED STORM FIX + REAL-TIME MALÉ & LAAMU SENSORS -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <!-- Card 1: Live Interpolated Storm Position -->
+        <div class="bg-[#0d1524] border border-slate-800/90 rounded-2xl p-4 shadow-md relative overflow-hidden">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-orange-400">Live Interpolated Fix</span>
+            <span id="liveFixBadge" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-500/30">VSCS • 988 hPa</span>
+          </div>
+          <div id="liveStormCoords" class="text-xl font-mono font-bold text-white">1.80°N, 74.95°E</div>
+          <div id="liveStormDistances" class="text-xs text-slate-300 mt-1">~358 km SE of Malé • ~156 km E of Laamu</div>
+          <div id="liveStormWind" class="text-[11px] font-mono text-amber-300 mt-1.5">Core: 120–130 km/h (Gusts 140 km/h)</div>
+        </div>
+
+        <!-- Card 2: Greater Malé Live Atmospheric Telemetry -->
+        <div class="bg-[#0d1524] border border-slate-800/90 rounded-2xl p-4 shadow-md">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">Greater Malé Live (4.18°N)</span>
+            <span id="malePressureTrend" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">Δ3h: -- hPa</span>
+          </div>
+          <div class="flex items-baseline gap-2">
+            <span id="malePressureVal" class="text-xl font-mono font-bold text-white">----.- hPa</span>
+            <span id="maleWindVal" class="text-xs font-mono text-cyan-300">-- km/h</span>
+          </div>
+          <div id="maleGustRainVal" class="text-xs text-slate-300 mt-1">Gusts: -- km/h • Rain: -- mm/h</div>
+          <div id="maleSparkline" class="h-7 w-full mt-1.5"></div>
+        </div>
+
+        <!-- Card 3: Greater Malé Marine & Swell State -->
+        <div class="bg-[#0d1524] border border-slate-800/90 rounded-2xl p-4 shadow-md">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-blue-400">Malé Sea &amp; Swell (Live)</span>
+            <span id="maleSeaBadge" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">Very High Seas</span>
+          </div>
+          <div class="flex items-baseline gap-2">
+            <span id="maleWaveHeight" class="text-xl font-mono font-bold text-white">--.- ft</span>
+            <span id="maleWaveMeters" class="text-xs font-mono text-slate-400">(--.- m)</span>
+          </div>
+          <div id="maleSwellDetails" class="text-xs text-slate-300 mt-1">Swell Period: -- s • Dir: --°</div>
+          <div class="text-[11px] text-amber-300/90 mt-1.5">Alert: 11–15 ft seas &amp; high-tide outfall back-pressure</div>
+        </div>
+
+        <!-- Card 4: Laamu Eyewall Corridor Live Telemetry -->
+        <div class="bg-[#0d1524] border border-slate-800/90 rounded-2xl p-4 shadow-md">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-rose-400">Laamu Corridor (1.86°N)</span>
+            <span id="laamuPressureTrend" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30">Direct Crossing</span>
+          </div>
+          <div class="flex items-baseline gap-2">
+            <span id="laamuPressureVal" class="text-xl font-mono font-bold text-white">----.- hPa</span>
+            <span id="laamuWindVal" class="text-xs font-mono text-rose-300">-- km/h</span>
+          </div>
+          <div id="laamuWaveVal" class="text-xs text-slate-300 mt-1">Seas: --.- ft • Gusts: -- km/h</div>
+          <div id="laamuSparkline" class="h-7 w-full mt-1.5"></div>
+        </div>
+      </div>
+
+      <!-- MAIN INTERACTIVE D3 MAP + TELEMETRY SIDEBAR -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <!-- Map Container (8 cols on lg) -->
+        <div class="lg:col-span-8 bg-[#0d1524] border border-slate-800/90 rounded-2xl shadow-xl flex flex-col overflow-hidden">
+          <!-- Map Toolbar -->
+          <div class="px-3.5 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-900/60">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mr-1">Zoom View:</span>
+              <button onclick="zoomPreset('full')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700 transition">
+                Full Track
+              </button>
+              <button onclick="zoomPreset('crossing')" class="px-2.5 py-1 rounded-lg bg-orange-500/20 hover:bg-orange-500/30 text-xs font-semibold text-orange-300 border border-orange-500/40 transition">
+                Maldives Crossing
+              </button>
+              <button onclick="zoomPreset('male')" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-xs font-semibold text-cyan-300 border border-cyan-500/40 transition">
+                Greater Malé
+              </button>
+            </div>
+
+            <div class="flex items-center gap-2 text-xs">
+              <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-300 select-none">
+                <input id="toggleCone" type="checkbox" checked onchange="renderMapLayers()" class="rounded bg-slate-800 border-slate-600 text-orange-500 focus:ring-0" />
+                <span>Uncertainty Cone</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-300 select-none">
+                <input id="toggleRings" type="checkbox" checked onchange="renderMapLayers()" class="rounded bg-slate-800 border-slate-600 text-orange-500 focus:ring-0" />
+                <span>Wind Rings</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Interactive SVG Canvas Wrapper -->
+          <div id="mapWrapper" class="relative w-full h-[430px] sm:h-[510px] bg-[#050a12] select-none overflow-hidden">
+            <svg id="kaaniMapSvg" class="w-full h-full cursor-grab active:cursor-grabbing"></svg>
+
+            <!-- Floating +/- Zoom Controls -->
+            <div class="absolute top-3 right-3 flex flex-col gap-1.5 z-10">
+              <button onclick="zoomByFactor(1.6)" aria-label="Zoom in" class="w-9 h-9 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-white font-bold text-lg flex items-center justify-center shadow-lg transition">+</button>
+              <button onclick="zoomByFactor(0.625)" aria-label="Zoom out" class="w-9 h-9 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-white font-bold text-lg flex items-center justify-center shadow-lg transition">−</button>
+              <button onclick="zoomPreset('full')" aria-label="Reset zoom" class="w-9 h-9 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-mono font-semibold flex items-center justify-center shadow-lg transition">1x</button>
+            </div>
+
+            <!-- Floating Legend Overlay -->
+            <div class="absolute bottom-3 left-3 bg-slate-950/85 backdrop-blur-md border border-slate-800/90 rounded-xl px-3 py-2 text-[11px] space-y-1 pointer-events-none">
+              <div class="font-semibold text-slate-200 mb-1">Intensity &amp; Track Legend</div>
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-red-500 inline-block"></span>
+                <span class="text-slate-300">Very Severe CS (120–130 km/h)</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-orange-500 inline-block"></span>
+                <span class="text-slate-300">Severe CS (90–120 km/h)</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span>
+                <span class="text-slate-300">Cyclonic Storm / Depression</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="w-3 h-0.5 bg-cyan-400 inline-block"></span>
+                <span class="text-cyan-300">Live Real-Time Interpolated Fix</span>
+              </div>
+            </div>
+
+            <!-- Zoom Level Indicator -->
+            <div id="zoomLevelBadge" class="absolute bottom-3 right-3 bg-slate-950/85 border border-slate-800 rounded-lg px-2.5 py-1 text-[11px] font-mono text-slate-400 pointer-events-none">
+              Zoom: 1.0x
+            </div>
+          </div>
+
+          <!-- Interactive Timeline Scrubber -->
+          <div class="px-4 py-3 bg-slate-900/80 border-t border-slate-800 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <button id="playTimelineBtn" onclick="toggleTimelinePlay()" class="px-3 py-1 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow transition">
+                  ▶ Animate Track
+                </button>
+                <button onclick="selectLiveNowWaypoint()" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 text-xs font-semibold transition">
+                  Snap to LIVE NOW
+                </button>
+              </div>
+              <span id="scrubberTimestamp" class="text-xs font-mono font-semibold text-orange-300">LIVE INTERPOLATED FIX</span>
+            </div>
+            <input id="timelineSlider" type="range" min="0" max="9" value="9" step="1" oninput="onSliderChange(this.value)" class="w-full" />
+            <div class="flex justify-between text-[10px] font-mono text-slate-400">
+              <span>Dec 9 20:00</span>
+              <span>Dec 10 17:00</span>
+              <span class="text-orange-400 font-bold">Dec 11 05:00 (Crossing)</span>
+              <span>Dec 12</span>
+              <span>Dec 13</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Waypoint Inspector & Greater Malé Hazard Briefing (4 cols on lg) -->
+        <div class="lg:col-span-4 flex flex-col gap-4">
+          <!-- Selected Checkpoint Telemetry Card -->
+          <div class="bg-[#0d1524] border border-slate-800/90 rounded-2xl p-4 shadow-xl space-y-3">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+              <div>
+                <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400">Selected Advisory Point</span>
+                <h2 id="wpTitle" class="text-base font-bold text-white">Live Real-Time Position</h2>
+              </div>
+              <span id="wpCategoryBadge" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-red-500/20 text-red-300 border border-red-500/40">
+                VSCS
+              </span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5 text-xs">
+              <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5">
+                <div class="text-slate-400 text-[11px]">Coordinates</div>
+                <div id="wpCoords" class="font-mono font-bold text-white text-sm mt-0.5">1.80°N, 75.00°E</div>
+              </div>
+              <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5">
+                <div class="text-slate-400 text-[11px]">Max Sustained / Gust</div>
+                <div id="wpWind" class="font-mono font-bold text-orange-300 text-sm mt-0.5">120–130 / 140 km/h</div>
+              </div>
+              <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5">
+                <div class="text-slate-400 text-[11px]">Dist. to Malé</div>
+                <div id="wpDistMale" class="font-mono font-bold text-cyan-300 text-sm mt-0.5">~365 km SE</div>
+              </div>
+              <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5">
+                <div class="text-slate-400 text-[11px]">Dist. to L. Kadhdhoo</div>
+                <div id="wpDistLaamu" class="font-mono font-bold text-rose-300 text-sm mt-0.5">~162 km E</div>
+              </div>
+            </div>
+
+            <div class="bg-slate-900/70 border border-slate-800/90 rounded-xl p-3 text-xs text-slate-300 leading-relaxed">
+              <span class="font-semibold text-slate-100 block mb-1">Synoptic &amp; Marine Advisory Notes:</span>
+              <span id="wpNotes">Intensifying to Very Severe Cyclonic Storm over West Equatorial Indian Ocean; Very High seas (11–15 ft) along Maldives.</span>
+            </div>
+          </div>
+
+          <!-- Greater Malé & M. Rabeeu Villa Operational Status -->
+          <div class="bg-[#0d1524] border border-slate-800/90 rounded-2xl p-4 shadow-xl space-y-3 flex-1">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+              <h3 class="text-sm font-bold text-white">Greater Malé &amp; Local Preparedness</h3>
+              <span class="text-[11px] font-mono text-cyan-300 bg-cyan-950/60 border border-cyan-500/30 px-2 py-0.5 rounded">Postcode 20225</span>
+            </div>
+
+            <ul class="space-y-2.5 text-xs text-slate-300">
+              <li class="flex items-start gap-2">
+                <span class="w-2 h-2 rounded-full bg-orange-400 mt-1.5 shrink-0"></span>
+                <span><strong class="text-white">Peak Greater Malé Window:</strong> Fri Dec 11 (`03:00–12:00 MVT`) as core passes ~230–270 km south; squall gusts to <strong class="text-orange-300">75–90 km/h</strong>.</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <span class="w-2 h-2 rounded-full bg-blue-400 mt-1.5 shrink-0"></span>
+                <span><strong class="text-white">Compound Flooding Risk:</strong> 11–15 ft easterly swells + high tide outfall back-pressure in Machchangolhi &amp; low-lying wards; MNDF pumps deployed.</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <span class="w-2 h-2 rounded-full bg-amber-400 mt-1.5 shrink-0"></span>
+                <span><strong class="text-white">Sinamalé Bridge &amp; Transport:</strong> Bridge closes if winds exceed <strong class="text-amber-300">40 mph (64 km/h)</strong>; nationwide marine travel ban active through Dec 12.</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 mt-1.5 shrink-0"></span>
+                <span><strong class="text-white">Garmin Venu 4 Barometer:</strong> Watch for a <strong class="text-emerald-300">≥3.5 hPa drop in 3 hrs</strong> (monitored live in the top Malé pressure card).</span>
+              </li>
+            </ul>
+
+            <div class="pt-1 flex flex-wrap gap-2">
+              <a href="https://website.app.meteorology.gov.mv/alerts" target="_blank" rel="noopener noreferrer" class="flex-1 text-center px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-cyan-300 border border-slate-700 transition">
+                Official MET Alerts ↗
+              </a>
+              <a href="https://zoom.earth/#view=2.5,73.8,6z" target="_blank" rel="noopener noreferrer" class="flex-1 text-center px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-orange-300 border border-slate-700 transition">
+                Zoom Earth IR Loop ↗
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: LIVE WINDY SATELLITE & RADAR EMBED ==================== -->
+    <section id="viewWindy" class="hidden space-y-4">
+      <div class="bg-[#0d1524] border border-slate-800 rounded-2xl p-4 shadow-xl space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold text-white">Live Auto-Updating Wind, Rain &amp; Cyclone Model Overlay (ECMWF)</h2>
+            <p class="text-xs text-slate-400">Centered on Central-Southern Maldives (2.8°N, 73.5°E) with live marker on Malé (4.18°N, 73.51°E)</p>
+          </div>
+          <div class="flex gap-2">
+            <a href="https://www.windy.com/?4.175,73.509,6" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold transition">
+              Open Fullscreen Windy ↗
+            </a>
+          </div>
+        </div>
+
+        <div class="w-full h-[540px] rounded-xl overflow-hidden border border-slate-800 bg-slate-950">
+          <iframe
+            id="windyIframe"
+            title="Live Windy Maldives Radar"
+            class="w-full h-full border-0"
+            loading="lazy"
+            src="https://embed.windy.com/embed.html?type=map&location=coordinates&metricRain=mm&metricTemp=°C&metricWind=km/h&zoom=6&overlay=wind&product=ecmwf&level=surface&lat=2.800&lon=73.500&detailLat=4.175&detailLon=73.509&marker=true">
+          </iframe>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: ATOLL CROSSING TIMINGS & EMERGENCY CONTACTS ==================== -->
+    <section id="viewTimings" class="hidden space-y-4">
+      <!-- Emergency Hotlines Grid -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <a href="tel:115" class="bg-red-950/40 hover:bg-red-950/60 border border-red-500/40 rounded-2xl p-4 transition block">
+          <div class="text-[11px] font-semibold uppercase text-red-300">NDMA Disaster Hotline</div>
+          <div class="text-2xl font-mono font-extrabold text-white mt-1">115</div>
+          <div class="text-[11px] text-slate-300 mt-1">National Emergency Relief</div>
+        </a>
+        <a href="tel:191" class="bg-orange-950/40 hover:bg-orange-950/60 border border-orange-500/40 rounded-2xl p-4 transition block">
+          <div class="text-[11px] font-semibold uppercase text-orange-300">MNDF Coast Guard / Fire</div>
+          <div class="text-2xl font-mono font-extrabold text-white mt-1">191 / 118</div>
+          <div class="text-[11px] text-slate-300 mt-1">Marine Rescue &amp; Dewatering</div>
+        </a>
+        <a href="tel:1622" class="bg-cyan-950/40 hover:bg-cyan-950/60 border border-cyan-500/40 rounded-2xl p-4 transition block">
+          <div class="text-[11px] font-semibold uppercase text-cyan-300">Malé City Council</div>
+          <div class="text-2xl font-mono font-extrabold text-white mt-1">1622</div>
+          <div class="text-[11px] text-slate-300 mt-1">Sandbags &amp; Street Flooding</div>
+        </a>
+        <a href="tel:1516" class="bg-blue-950/40 hover:bg-blue-950/60 border border-blue-500/40 rounded-2xl p-4 transition block">
+          <div class="text-[11px] font-semibold uppercase text-blue-300">HDC Hulhumalé</div>
+          <div class="text-2xl font-mono font-extrabold text-white mt-1">1516</div>
+          <div class="text-[11px] text-slate-300 mt-1">Phase I &amp; II Storm Support</div>
+        </a>
+      </div>
+
+      <!-- Atoll-by-Atoll Crossing Table -->
+      <div class="bg-[#0d1524] border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+        <div class="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold text-white">Maldives Atoll Crossing Windows &amp; Hazard Exposure (MVT / UTC+5)</h2>
+            <p class="text-xs text-slate-400">Synthesized from RSMC New Delhi (IMD Advisory No. 14), JTWC Warning No. 9 &amp; Maldives MET</p>
+          </div>
+          <span class="text-xs font-mono px-2.5 py-1 rounded-lg bg-orange-500/20 text-orange-300 border border-orange-500/40">1.5–2.5 m Surge Warning</span>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs sm:text-sm">
+            <thead>
+              <tr class="bg-slate-900/90 text-slate-300 border-b border-slate-800 text-[11px] uppercase tracking-wider">
+                <th class="py-3 px-4">Atoll / Capital</th>
+                <th class="py-3 px-4">Peak Crossing / Closest Pass (MVT)</th>
+                <th class="py-3 px-4">Core Proximity</th>
+                <th class="py-3 px-4">Expected Winds &amp; Marine Hazard</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/80 text-slate-200">
+              <tr class="bg-red-950/20">
+                <td class="py-3 px-4 font-bold text-white">Laamu Atoll <span class="text-xs font-normal text-slate-400">(Kadhdhoo / Fonadhoo)</span></td>
+                <td class="py-3 px-4 font-mono text-red-300">Fri, Dec 11 • 01:00 – 05:30 AM</td>
+                <td class="py-3 px-4 font-semibold text-red-400">Direct Eyewall (~12–25 km)</td>
+                <td class="py-3 px-4">110–120 km/h sustained (gusts 130 km/h); 1.5–2.5 m storm surge; 11–15 ft seas.</td>
+              </tr>
+              <tr class="bg-red-950/15">
+                <td class="py-3 px-4 font-bold text-white">Thaa Atoll <span class="text-xs font-normal text-slate-400">(Veymandoo)</span></td>
+                <td class="py-3 px-4 font-mono text-red-300">Fri, Dec 11 • 04:30 – 09:00 AM</td>
+                <td class="py-3 px-4 font-semibold text-red-400">Direct Eyewall (~35–45 km S)</td>
+                <td class="py-3 px-4">110–120 km/h sustained (gusts 130 km/h); peak 18-hour core wind &amp; surge impact.</td>
+              </tr>
+              <tr>
+                <td class="py-3 px-4 font-bold text-white">Dhaalu &amp; Meemu <span class="text-xs font-normal text-slate-400">(Kudahuvadhoo / Muli)</span></td>
+                <td class="py-3 px-4 font-mono text-orange-300">Fri, Dec 11 • 05:30 – 11:30 AM</td>
+                <td class="py-3 px-4 text-orange-300">85–125 km North of Core</td>
+                <td class="py-3 px-4">Severe onshore squalls (85–105 km/h) &amp; high-tide coastal inundation (udha).</td>
+              </tr>
+              <tr>
+                <td class="py-3 px-4 font-bold text-white">Gaafu Alif / Dhaalu <span class="text-xs font-normal text-slate-400">(Villingili / Thinadhoo)</span></td>
+                <td class="py-3 px-4 font-mono text-amber-300">Fri, Dec 11 • 02:00 – 08:00 AM</td>
+                <td class="py-3 px-4 text-amber-300">115–150 km South of Core</td>
+                <td class="py-3 px-4">Gale-force squalls (75–95 km/h) &amp; Very High 11–15 ft western/eastern swells.</td>
+              </tr>
+              <tr>
+                <td class="py-3 px-4 font-bold text-white">Vaavu Atoll <span class="text-xs font-normal text-slate-400">(Felidhoo)</span></td>
+                <td class="py-3 px-4 font-mono text-amber-300">Fri, Dec 11 • 04:00 – 11:00 AM</td>
+                <td class="py-3 px-4 text-amber-300">~150–170 km North of Core</td>
+                <td class="py-3 px-4">Squall gusts 80–95 km/h; heavy continuous rainbands &amp; Very High seas.</td>
+              </tr>
+              <tr class="bg-cyan-950/20">
+                <td class="py-3 px-4 font-bold text-cyan-300">Greater Malé <span class="text-xs font-normal text-slate-400">(Malé, Hulhumalé, Villimalé)</span></td>
+                <td class="py-3 px-4 font-mono text-cyan-300">Fri, Dec 11 • 03:30 – 11:00 AM</td>
+                <td class="py-3 px-4 text-cyan-300">~230–270 km North of Core</td>
+                <td class="py-3 px-4">Squall gusts 75–90 km/h, heavy rain, 11–15 ft easterly swells &amp; outfall back-pressure.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="border-t border-slate-800/80 bg-[#070d19] py-3 px-4 sm:px-6 text-[11px] text-slate-400">
+    <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+      <span>Official Guidance: RSMC New Delhi (IMD Advisory No. 14), JTWC Warning No. 9 &amp; Maldives Meteorological Service (MET).</span>
+      <span id="lastTelemetrySync" class="font-mono text-slate-300">Last live sensor sync: Initializing...</span>
+    </div>
+  </footer>
+
+  <!-- ==================== APPLICATION JAVASCRIPT ==================== -->
+  <script>
+    // 1. OFFICIAL IMD ADVISORY NO. 14 & JTWC WAYPOINTS (Timestamps in UTC for exact interpolation)
+    const WAYPOINTS = [
+      {
+        id: 0,
+        label: "Dec 9, 20:00 MVT",
+        utc: Date.UTC(2026, 11, 9, 15, 0, 0),
+        lat: 1.50,
+        lon: 77.80,
+        category: "SCS",
+        intensityName: "Severe Cyclonic Storm (Obs)",
+        windKmh: "90–100",
+        gustKmh: 110,
+        pressure: 994,
+        coneRadiusNm: 15,
+        notes: "Upgraded to Severe Cyclonic Storm over West Equatorial Indian Ocean."
+      },
+      {
+        id: 1,
+        label: "Dec 10, 05:00 MVT",
+        utc: Date.UTC(2026, 11, 10, 0, 0, 0),
+        lat: 1.50,
+        lon: 76.50,
+        category: "SCS",
+        intensityName: "Severe Cyclonic Storm (Obs)",
+        windKmh: "100–110",
+        gustKmh: 120,
+        pressure: 990,
+        coneRadiusNm: 18,
+        notes: "MET Yellow Alert issued; ~510 km SE of Malé, 330 km E of Laamu."
+      },
+      {
+        id: 2,
+        label: "Dec 10, 17:00 MVT",
+        utc: Date.UTC(2026, 11, 10, 12, 0, 0),
+        lat: 1.80,
+        lon: 75.00,
+        category: "VSCS",
+        intensityName: "Very Severe Cyclonic Storm (IMD Fix)",
+        windKmh: "120–130",
+        gustKmh: 140,
+        pressure: 988,
+        coneRadiusNm: 25,
+        notes: "Centered ~365 km SE of Malé & ~230–289 km ESE of L. Kadhdhoo; 11–15 ft Very High seas begin."
+      },
+      {
+        id: 3,
+        label: "Dec 10, 23:00 MVT",
+        utc: Date.UTC(2026, 11, 10, 18, 0, 0),
+        lat: 1.90,
+        lon: 74.20,
+        category: "VSCS",
+        intensityName: "Very Severe Cyclonic Storm",
+        windKmh: "120–130",
+        gustKmh: 140,
+        pressure: 988,
+        coneRadiusNm: 35,
+        notes: "Peak core intensification east of archipelago; outer eyewall bands hit Laamu & Thaa."
+      },
+      {
+        id: 4,
+        label: "Dec 11, 04:30 MVT",
+        utc: Date.UTC(2026, 11, 10, 23, 30, 0),
+        lat: 2.05,
+        lon: 73.50,
+        category: "SCS",
+        intensityName: "Severe Cyclonic Storm (Crossing)",
+        windKmh: "110–120",
+        gustKmh: 130,
+        pressure: 990,
+        coneRadiusNm: 45,
+        notes: "Direct archipelago crossing just north of L. Kadhdhoo / Laamu Atoll; 1.5–2.5 m storm surge."
+      },
+      {
+        id: 5,
+        label: "Dec 11, 08:30 MVT",
+        utc: Date.UTC(2026, 11, 11, 3, 30, 0),
+        lat: 2.20,
+        lon: 73.10,
+        category: "SCS",
+        intensityName: "Severe Cyclonic Storm (Crossing)",
+        windKmh: "110–120",
+        gustKmh: 130,
+        pressure: 991,
+        coneRadiusNm: 55,
+        notes: "Passing Thaa & Dhaalu Atolls (~230–270 km S of Malé); peak Greater Malé squalls."
+      },
+      {
+        id: 6,
+        label: "Dec 11, 17:00 MVT",
+        utc: Date.UTC(2026, 11, 11, 12, 0, 0),
+        lat: 2.40,
+        lon: 72.10,
+        category: "SCS",
+        intensityName: "Severe Cyclonic Storm",
+        windKmh: "100–110",
+        gustKmh: 120,
+        pressure: 993,
+        coneRadiusNm: 70,
+        notes: "Exiting west of central-southern atolls into Southeast Arabian Sea."
+      },
+      {
+        id: 7,
+        label: "Dec 12, 05:00 MVT",
+        utc: Date.UTC(2026, 11, 12, 0, 0, 0),
+        lat: 2.70,
+        lon: 70.60,
+        category: "CS",
+        intensityName: "Cyclonic Storm Kaani",
+        windKmh: "80–90",
+        gustKmh: 100,
+        pressure: 996,
+        coneRadiusNm: 90,
+        notes: "Weakening WNW over Southeast Arabian Sea; Maldivian seas gradually improve."
+      },
+      {
+        id: 8,
+        label: "Dec 13, 05:00 MVT",
+        utc: Date.UTC(2026, 11, 13, 0, 0, 0),
+        lat: 3.10,
+        lon: 67.60,
+        category: "DD",
+        intensityName: "Deep Depression",
+        windKmh: "50–60",
+        gustKmh: 70,
+        pressure: 1001,
+        coneRadiusNm: 115,
+        notes: "Dry air entrainment erodes core over Southwest Arabian Sea."
+      }
+    ];
+
+    // Key Maldivian Atolls & Regional Reference Coordinates
+    const ATOLLS = [
+      { name: "Haa Alif", lat: 6.95, lon: 73.00, r: 3.2, major: false },
+      { name: "Haa Dhaalu", lat: 6.62, lon: 73.05, r: 3.2, major: false },
+      { name: "Shaviyani", lat: 6.18, lon: 73.15, r: 3.0, major: false },
+      { name: "Noonu", lat: 5.82, lon: 73.32, r: 3.0, major: false },
+      { name: "Raa", lat: 5.60, lon: 72.95, r: 3.0, major: false },
+      { name: "Baa", lat: 5.15, lon: 73.00, r: 3.2, major: false },
+      { name: "Lhaviyani", lat: 5.38, lon: 73.48, r: 2.8, major: false },
+      { name: "Malé (Kaafu)", lat: 4.1755, lon: 73.5093, r: 5.2, major: true, highlight: "cyan" },
+      { name: "Hulhumalé", lat: 4.2167, lon: 73.5417, r: 3.5, major: false },
+      { name: "Ari Atoll", lat: 3.85, lon: 72.85, r: 3.5, major: false },
+      { name: "Vaavu", lat: 3.45, lon: 73.50, r: 3.6, major: true },
+      { name: "Meemu", lat: 2.98, lon: 73.55, r: 3.6, major: true },
+      { name: "Faafu", lat: 3.12, lon: 72.95, r: 3.0, major: false },
+      { name: "Dhaalu", lat: 2.65, lon: 72.95, r: 3.8, major: true },
+      { name: "Thaa", lat: 2.35, lon: 73.15, r: 4.4, major: true, highlight: "orange" },
+      { name: "Laamu (Kadhdhoo)", lat: 1.9431, lon: 73.5361, r: 4.8, major: true, highlight: "red" },
+      { name: "Gaafu Alif", lat: 0.62, lon: 73.30, r: 3.6, major: true },
+      { name: "Gaafu Dhaalu", lat: 0.35, lon: 73.15, r: 3.4, major: false },
+      { name: "Gnaviyani", lat: -0.30, lon: 73.42, r: 2.6, major: false },
+      { name: "Addu City", lat: -0.6301, lon: 73.1586, r: 4.0, major: true }
+    ];
+
+    // Simplified Regional Coastlines (Sri Lanka & Southern Tip of India) for Geographic Context
+    const REGIONAL_LANDMASSES = [
+      {
+        name: "Sri Lanka",
+        coords: [
+          [79.85, 6.92], [80.05, 6.20], [81.12, 6.14], [81.85, 6.85],
+          [81.70, 7.75], [81.20, 8.58], [80.25, 9.82], [79.95, 9.65],
+          [79.82, 8.80], [79.85, 6.92]
+        ]
+      },
+      {
+        name: "Southern India",
+        coords: [
+          [76.25, 9.95], [76.95, 8.50], [77.55, 8.08], [78.15, 8.75],
+          [79.15, 9.28], [79.85, 10.30], [76.25, 10.30], [76.25, 9.95]
+        ]
+      }
+    ];
+
+    // State variables
+    let svg, gMain, projection, zoomBehavior;
+    let currentTransform = d3.zoomIdentity;
+    let selectedIndex = 9; // 9 = LIVE INTERPOLATED FIX
+    let playInterval = null;
+    let autoRefreshSeconds = 300; // 5 minutes
+
+    // Haversine distance helper (km)
+    function haversineKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+    }
+
+    // Compute live real-time interpolated storm position using current clock
+    function getInterpolatedLiveFix() {
+      const now = Date.now();
+      const first = WAYPOINTS[0];
+      const last = WAYPOINTS[WAYPOINTS.length - 1];
+
+      if (now <= first.utc) return { ...first, label: "LIVE NOW (Interpolated)" };
+      if (now >= last.utc) return { ...last, label: "LIVE NOW (Interpolated)" };
+
+      for (let i = 0; i < WAYPOINTS.length - 1; i++) {
+        const w1 = WAYPOINTS[i];
+        const w2 = WAYPOINTS[i + 1];
+        if (now >= w1.utc && now <= w2.utc) {
+          const t = (now - w1.utc) / (w2.utc - w1.utc);
+          const lat = +(w1.lat + (w2.lat - w1.lat) * t).toFixed(2);
+          const lon = +(w1.lon + (w2.lon - w1.lon) * t).toFixed(2);
+          const activeRef = t < 0.5 ? w1 : w2;
+          return {
+            id: 9,
+            label: "LIVE NOW (Real-Time Interpolated)",
+            utc: now,
+            lat,
+            lon,
+            category: activeRef.category,
+            intensityName: activeRef.intensityName.replace("(IMD Fix)", "(Live Track)"),
+            windKmh: activeRef.windKmh,
+            gustKmh: activeRef.gustKmh,
+            pressure: activeRef.pressure,
+            coneRadiusNm: Math.round(w1.coneRadiusNm + (w2.coneRadiusNm - w1.coneRadiusNm) * t),
+            notes: activeRef.notes
+          };
+        }
+      }
+      return WAYPOINTS[2];
+    }
+
+    function getCategoryColor(cat) {
+      if (cat === "VSCS") return "#ef4444"; // Red
+      if (cat === "SCS") return "#f97316";  // Orange
+      if (cat === "CS") return "#facc15";   // Amber
+      return "#38bdf8";                     // Sky Blue
+    }
+
+    // 2. INITIALIZE INTERACTIVE D3 MAP
+    function initMap() {
+      const container = document.getElementById("mapWrapper");
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+
+      svg = d3.select("#kaaniMapSvg")
+        .attr("viewBox", [0, 0, width, height]);
+
+      svg.selectAll("*").remove();
+
+      // Defs for radial glow
+      const defs = svg.append("defs");
+      const glow = defs.append("radialGradient").attr("id", "stormGlow");
+      glow.append("stop").attr("offset", "0%").attr("stop-color", "#ef4444").attr("stop-opacity", 0.45);
+      glow.append("stop").attr("offset", "65%").attr("stop-color", "#f97316").attr("stop-opacity", 0.15);
+      glow.append("stop").attr("offset", "100%").attr("stop-color", "#f97316").attr("stop-opacity", 0);
+
+      // Mercator projection centered on Equatorial Indian Ocean & Maldives
+      projection = d3.geoMercator()
+        .center([74.2, 2.8])
+        .scale(Math.min(width, height) * 5.2)
+        .translate([width / 2, height / 2]);
+
+      gMain = svg.append("g").attr("class", "map-root");
+
+      // Setup D3 Zoom & Pan (1x to 14x)
+      zoomBehavior = d3.zoom()
+        .scaleExtent([1, 14])
+        .on("zoom", (event) => {
+          currentTransform = event.transform;
+          gMain.attr("transform", currentTransform);
+          document.getElementById("zoomLevelBadge").textContent = `Zoom: ${currentTransform.k.toFixed(1)}x`;
+          updateSemanticZoomSizes();
+        });
+
+      svg.call(zoomBehavior);
+
+      renderMapLayers();
+      updateDashboardCards();
+    }
+
+    // Render all geospatial layers inside gMain
+    function renderMapLayers() {
+      if (!gMain) return;
+      gMain.selectAll("*").remove();
+
+      const liveFix = getInterpolatedLiveFix();
+      const allPoints = [...WAYPOINTS, liveFix];
+      const activePoint = selectedIndex === 9 ? liveFix : WAYPOINTS[selectedIndex];
+
+      // A. Lat/Lon Graticule Grid
+      const graticule = d3.geoGraticule().step([2, 2]);
+      const pathGen = d3.geoPath().projection(projection);
+
+      gMain.append("path")
+        .datum(graticule())
+        .attr("d", pathGen)
+        .attr("fill", "none")
+        .attr("stroke", "#1e293b")
+        .attr("stroke-width", 0.6)
+        .attr("stroke-dasharray", "2,2");
+
+      // Lat/Lon Labels
+      [0, 2, 4, 6].forEach(lat => {
+        const [x, y] = projection([66.5, lat]);
+        gMain.append("text")
+          .attr("x", x)
+          .attr("y", y - 3)
+          .attr("fill", "#475569")
+          .attr("font-size", "9px")
+          .attr("font-family", "JetBrains Mono, monospace")
+          .text(lat === 0 ? "0° EQ" : `${lat}°N`);
+      });
+
+      [68, 70, 72, 74, 76, 78, 80].forEach(lon => {
+        const [x, y] = projection([lon, -1.2]);
+        gMain.append("text")
+          .attr("x", x + 3)
+          .attr("y", y)
+          .attr("fill", "#475569")
+          .attr("font-size", "9px")
+          .attr("font-family", "JetBrains Mono, monospace")
+          .text(`${lon}°E`);
+      });
+
+      // B. Highlighted 1.5°N – 3.0°N Maldives Crossing Corridor Band
+      const [xLeft, yTop] = projection([71.5, 3.0]);
+      const [xRight, yBottom] = projection([75.8, 1.5]);
+      gMain.append("rect")
+        .attr("x", xLeft)
+        .attr("y", yTop)
+        .attr("width", xRight - xLeft)
+        .attr("height", yBottom - yTop)
+        .attr("fill", "#f97316")
+        .attr("fill-opacity", 0.08)
+        .attr("stroke", "#f97316")
+        .attr("stroke-opacity", 0.35)
+        .attr("stroke-width", 0.8)
+        .attr("stroke-dasharray", "4,3");
+
+      gMain.append("text")
+        .attr("x", xRight - 4)
+        .attr("y", yTop + 11)
+        .attr("text-anchor", "end")
+        .attr("fill", "#fb923c")
+        .attr("font-size", "8.5px")
+        .attr("font-family", "JetBrains Mono, monospace")
+        .text("1.5°N–3.0°N CROSSING ZONE");
+
+      // C. Regional Landmasses (Sri Lanka & Southern India)
+      REGIONAL_LANDMASSES.forEach(land => {
+        const polyPts = land.coords.map(c => projection(c).join(",")).join(" ");
+        gMain.append("polygon")
+          .attr("points", polyPts)
+          .attr("fill", "#111c30")
+          .attr("stroke", "#334155")
+          .attr("stroke-width", 1);
+
+        const centroid = projection(land.coords[0]);
+        gMain.append("text")
+          .attr("x", centroid[0] + 10)
+          .attr("y", centroid[1] - 6)
+          .attr("fill", "#64748b")
+          .attr("font-size", "9px")
+          .attr("font-weight", "600")
+          .text(land.name);
+      });
+
+      // D. Maldives Atoll Chain
+      const atollGroup = gMain.append("g").attr("class", "atolls-layer");
+      ATOLLS.forEach(atoll => {
+        const [ax, ay] = projection([atoll.lon, atoll.lat]);
+        let fill = "#1e3a5f";
+        let stroke = "#38bdf8";
+        if (atoll.highlight === "cyan") { fill = "#06b6d4"; stroke = "#cffafe"; }
+        if (atoll.highlight === "orange") { fill = "#f97316"; stroke = "#ffedd5"; }
+        if (atoll.highlight === "red") { fill = "#ef4444"; stroke = "#fee2e2"; }
+
+        atollGroup.append("circle")
+          .attr("class", "atoll-dot")
+          .attr("data-base-r", atoll.r)
+          .attr("cx", ax)
+          .attr("cy", ay)
+          .attr("r", atoll.r)
+          .attr("fill", fill)
+          .attr("fill-opacity", atoll.highlight ? 0.9 : 0.55)
+          .attr("stroke", stroke)
+          .attr("stroke-width", atoll.highlight ? 1.2 : 0.7);
+
+        if (atoll.major) {
+          atollGroup.append("text")
+            .attr("class", "atoll-label")
+            .attr("x", ax - (atoll.highlight === "cyan" ? 8 : 7))
+            .attr("y", ay + 3)
+            .attr("text-anchor", "end")
+            .attr("fill", atoll.highlight === "cyan" ? "#67e8f9" : (atoll.highlight === "red" ? "#fca5a5" : "#cbd5e1"))
+            .attr("font-size", atoll.highlight ? "9.5px" : "8px")
+            .attr("font-weight", atoll.highlight ? "700" : "500")
+            .text(atoll.name);
+        }
+      });
+
+      // E. Cone of Uncertainty Polygon
+      if (document.getElementById("toggleCone").checked) {
+        const forecastWps = WAYPOINTS.slice(2); // From Dec 10 17:00 onward
+        const upperPts = [];
+        const lowerPts = [];
+
+        forecastWps.forEach(wp => {
+          const degOffset = wp.coneRadiusNm / 60; // 60 nm per degree latitude
+          upperPts.push(projection([wp.lon, wp.lat + degOffset]));
+          lowerPts.unshift(projection([wp.lon, wp.lat - degOffset]));
+        });
+
+        const conePolygon = [...upperPts, ...lowerPts].map(p => p.join(",")).join(" ");
+        gMain.append("polygon")
+          .attr("points", conePolygon)
+          .attr("fill", "#f97316")
+          .attr("fill-opacity", 0.14)
+          .attr("stroke", "#fb923c")
+          .attr("stroke-opacity", 0.45)
+          .attr("stroke-width", 1)
+          .attr("stroke-dasharray", "3,3");
+      }
+
+      // F. Observed vs Forecast Track Polylines
+      const lineGen = d3.line()
+        .x(d => projection([d.lon, d.lat])[0])
+        .y(d => projection([d.lon, d.lat])[1])
+        .curve(d3.curveCatmullRom.alpha(0.5));
+
+      // Observed track (index 0..2)
+      gMain.append("path")
+        .datum(WAYPOINTS.slice(0, 3))
+        .attr("d", lineGen)
+        .attr("fill", "none")
+        .attr("stroke", "#f97316")
+        .attr("stroke-width", 2.6);
+
+      // Forecast track (index 2..end)
+      gMain.append("path")
+        .datum(WAYPOINTS.slice(2))
+        .attr("d", lineGen)
+        .attr("fill", "none")
+        .attr("stroke", "#fb923c")
+        .attr("stroke-width", 2.4)
+        .attr("stroke-dasharray", "6,4");
+
+      // G. Concentric Wind-Field Rings around Active/Selected Point
+      const [activeX, activeY] = projection([activePoint.lon, activePoint.lat]);
+      if (document.getElementById("toggleRings").checked) {
+        // Compute pixel scale per degree at this latitude
+        const [p1x] = projection([activePoint.lon, activePoint.lat]);
+        const [p2x] = projection([activePoint.lon + 1, activePoint.lat]);
+        const pxPerDeg = Math.abs(p2x - p1x);
+
+        // Outer Gale Ring (~180 km ~ 1.62 deg) & Inner Storm Core (~75 km ~ 0.68 deg)
+        const rings = [
+          { rPx: pxPerDeg * 1.62, color: "#f97316", dash: "4,3", label: "62+ km/h Gale" },
+          { rPx: pxPerDeg * 0.68, color: "#ef4444", dash: "none", label: "90+ km/h Core" }
+        ];
+
+        rings.forEach(ring => {
+          gMain.append("circle")
+            .attr("cx", activeX)
+            .attr("cy", activeY)
+            .attr("r", ring.rPx)
+            .attr("fill", ring.color)
+            .attr("fill-opacity", 0.08)
+            .attr("stroke", ring.color)
+            .attr("stroke-opacity", 0.6)
+            .attr("stroke-width", 1.1)
+            .attr("stroke-dasharray", ring.dash);
+        });
+      }
+
+      // H. Advisory Waypoint Markers
+      WAYPOINTS.forEach((wp, idx) => {
+        const [wx, wy] = projection([wp.lon, wp.lat]);
+        const isSelected = selectedIndex === idx;
+        const color = getCategoryColor(wp.category);
+
+        const wpGroup = gMain.append("g")
+          .attr("class", "cursor-pointer")
+          .on("click", () => {
+            selectedIndex = idx;
+            document.getElementById("timelineSlider").value = idx;
+            renderMapLayers();
+            updateDashboardCards();
+          });
+
+        wpGroup.append("circle")
+          .attr("class", "wp-dot")
+          .attr("data-base-r", isSelected ? 6.5 : 4.2)
+          .attr("cx", wx)
+          .attr("cy", wy)
+          .attr("r", isSelected ? 6.5 : 4.2)
+          .attr("fill", color)
+          .attr("stroke", isSelected ? "#ffffff" : "#060b14")
+          .attr("stroke-width", isSelected ? 2 : 1.2);
+
+        // Show timestamp label on key waypoints or selected waypoint
+        if (isSelected || idx === 0 || idx === 2 || idx === 4 || idx === 6 || idx === 8) {
+          wpGroup.append("text")
+            .attr("class", "wp-label")
+            .attr("x", wx)
+            .attr("y", wy - 9)
+            .attr("text-anchor", "middle")
+            .attr("fill", isSelected ? "#ffffff" : "#94a3b8")
+            .attr("font-size", isSelected ? "9.5px" : "8px")
+            .attr("font-weight", isSelected ? "700" : "500")
+            .attr("font-family", "JetBrains Mono, monospace")
+            .text(wp.label.replace(" MVT", ""));
+        }
+      });
+
+      // I. LIVE REAL-TIME INTERPOLATED MARKER (Pulsing Cyan/Red Vortex)
+      const [liveX, liveY] = projection([liveFix.lon, liveFix.lat]);
+      const liveGroup = gMain.append("g")
+        .attr("class", "cursor-pointer")
+        .on("click", () => selectLiveNowWaypoint());
+
+      liveGroup.append("circle")
+        .attr("cx", liveX)
+        .attr("cy", liveY)
+        .attr("r", 14)
+        .attr("fill", "#22d3ee")
+        .attr("class", "storm-pulse");
+
+      liveGroup.append("circle")
+        .attr("cx", liveX)
+        .attr("cy", liveY)
+        .attr("r", 6.5)
+        .attr("fill", "#06b6d4")
+        .attr("stroke", "#ffffff")
+        .attr("stroke-width", 2);
+
+      liveGroup.append("text")
+        .attr("class", "wp-label")
+        .attr("x", liveX)
+        .attr("y", liveY + 17)
+        .attr("text-anchor", "middle")
+        .attr("fill", "#67e8f9")
+        .attr("font-size", "9.5px")
+        .attr("font-weight", "800")
+        .attr("font-family", "JetBrains Mono, monospace")
+        .text("LIVE NOW");
+
+      updateSemanticZoomSizes();
+    }
+
+    // Keep markers & labels legible when zoomed in up to 14x
+    function updateSemanticZoomSizes() {
+      const k = currentTransform.k || 1;
+      const scaleFactor = Math.pow(k, 0.65);
+
+      gMain.selectAll(".atoll-dot").attr("r", function() {
+        return +this.getAttribute("data-base-r") / scaleFactor;
+      });
+      gMain.selectAll(".wp-dot").attr("r", function() {
+        return +this.getAttribute("data-base-r") / scaleFactor;
+      });
+      gMain.selectAll(".atoll-label, .wp-label").style("font-size", `${Math.max(2.5, 9 / scaleFactor)}px`);
+    }
+
+    // Zoom Preset Camera Transitions
+    function zoomPreset(mode) {
+      const container = document.getElementById("mapWrapper");
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+
+      let targetLon = 74.2, targetLat = 2.8, k = 1;
+      if (mode === "crossing") {
+        targetLon = 73.5;
+        targetLat = 2.35;
+        k = 4.6;
+      } else if (mode === "male") {
+        targetLon = 73.52;
+        targetLat = 4.05;
+        k = 7.5;
+      }
+
+      if (mode === "full") {
+        svg.transition().duration(650).call(zoomBehavior.transform, d3.zoomIdentity);
+        return;
+      }
+
+      const [px, py] = projection([targetLon, targetLat]);
+      const transform = d3.zoomIdentity
+        .translate(width / 2 - px * k, height / 2 - py * k)
+        .scale(k);
+
+      svg.transition().duration(650).call(zoomBehavior.transform, transform);
+    }
+
+    function zoomByFactor(factor) {
+      svg.transition().duration(300).call(zoomBehavior.scaleBy, factor);
+    }
+
+    // Timeline Slider & Playback Controls
+    function onSliderChange(val) {
+      selectedIndex = parseInt(val, 10);
+      renderMapLayers();
+      updateDashboardCards();
+    }
+
+    function selectLiveNowWaypoint() {
+      selectedIndex = 9;
+      document.getElementById("timelineSlider").value = 9;
+      renderMapLayers();
+      updateDashboardCards();
+    }
+
+    function toggleTimelinePlay() {
+      const btn = document.getElementById("playTimelineBtn");
+      if (playInterval) {
+        clearInterval(playInterval);
+        playInterval = null;
+        btn.textContent = "▶ Animate Track";
+        return;
+      }
+      btn.textContent = "⏸ Pause";
+      let step = selectedIndex === 9 ? 0 : selectedIndex;
+      playInterval = setInterval(() => {
+        selectedIndex = step;
+        document.getElementById("timelineSlider").value = step;
+        renderMapLayers();
+        updateDashboardCards();
+        step = (step + 1) % 10;
+      }, 1300);
+    }
+
+    // Update Telemetry Inspector & Live Fix Cards
+    function updateDashboardCards() {
+      const liveFix = getInterpolatedLiveFix();
+      const distMaleLive = haversineKm(liveFix.lat, liveFix.lon, 4.1755, 73.5093);
+      const distLaamuLive = haversineKm(liveFix.lat, liveFix.lon, 1.8592, 73.5219);
+
+      document.getElementById("liveFixBadge").textContent = `${liveFix.category} • ${liveFix.pressure} hPa`;
+      document.getElementById("liveStormCoords").textContent = `${liveFix.lat.toFixed(2)}°N, ${liveFix.lon.toFixed(2)}°E`;
+      document.getElementById("liveStormDistances").textContent = `~${distMaleLive} km SE of Malé • ~${distLaamuLive} km E of Laamu`;
+      document.getElementById("liveStormWind").textContent = `Core: ${liveFix.windKmh} km/h (Gusts ${liveFix.gustKmh} km/h)`;
+
+      const activeWp = selectedIndex === 9 ? liveFix : WAYPOINTS[selectedIndex];
+      const dMale = haversineKm(activeWp.lat, activeWp.lon, 4.1755, 73.5093);
+      const dLaamu = haversineKm(activeWp.lat, activeWp.lon, 1.8592, 73.5219);
+
+      document.getElementById("scrubberTimestamp").textContent = activeWp.label;
+      document.getElementById("wpTitle").textContent = activeWp.label;
+      document.getElementById("wpCategoryBadge").textContent = activeWp.category;
+      document.getElementById("wpCoords").textContent = `${activeWp.lat.toFixed(2)}°N, ${activeWp.lon.toFixed(2)}°E`;
+      document.getElementById("wpWind").textContent = `${activeWp.windKmh} / ${activeWp.gustKmh} km/h`;
+      document.getElementById("wpDistMale").textContent = `~${dMale} km`;
+      document.getElementById("wpDistLaamu").textContent = `~${dLaamu} km`;
+      document.getElementById("wpNotes").textContent = activeWp.notes;
+    }
+
+    // 3. LIVE REAL-TIME OPEN-METEO ATMOSPHERIC & MARINE API ENGINE
+    function drawSparkline(containerId, values, strokeColor) {
+      const el = document.getElementById(containerId);
+      if (!el || !values || values.length === 0) return;
+      el.innerHTML = "";
+      const w = el.clientWidth || 200;
+      const h = el.clientHeight || 28;
+
+      const minVal = d3.min(values);
+      const maxVal = d3.max(values);
+      const x = d3.scaleLinear().domain([0, values.length - 1]).range([2, w - 2]);
+      const y = d3.scaleLinear().domain([minVal - 0.5, maxVal + 0.5]).range([h - 3, 3]);
+
+      const line = d3.line().x((d, i) => x(i)).y(d => y(d)).curve(d3.curveMonotoneX);
+      const svgSpark = d3.select(el).append("svg").attr("width", w).attr("height", h);
+      svgSpark.append("path")
+        .datum(values)
+        .attr("d", line)
+        .attr("fill", "none")
+        .attr("stroke", strokeColor)
+        .attr("stroke-width", 1.8);
+    }
+
+    async function fetchLiveTelemetry(isManual = false) {
+      const statusDot = document.getElementById("apiStatusDot");
+      statusDot.className = "w-2 h-2 rounded-full bg-amber-400 animate-ping";
+
+      try {
+        // Fetch live weather + marine for Greater Malé (4.1755, 73.5093) & Laamu Kadhdhoo (1.8592, 73.5219)
+        const weatherUrl =
+          "https://api.open-meteo.com/v1/forecast?latitude=4.1755,1.8592&longitude=73.5093,73.5219&current=pressure_msl,wind_speed_10m,wind_gusts_10m,precipitation&hourly=pressure_msl,wind_gusts_10m&past_hours=6&forecast_hours=18&timezone=Indian%2FMaldives";
+        const marineUrl =
+          "https://marine-api.open-meteo.com/v1/marine?latitude=4.1755,1.8592&longitude=73.5093,73.5219&current=wave_height,swell_wave_period,swell_wave_direction&timezone=Indian%2FMaldives";
+
+        const [weatherRes, marineRes] = await Promise.all([fetch(weatherUrl), fetch(marineUrl)]);
+        const weatherData = await weatherRes.json();
+        const marineData = await marineRes.json();
+
+        // Malé is index 0, Laamu is index 1
+        const maleW = Array.isArray(weatherData) ? weatherData[0] : weatherData;
+        const laamuW = Array.isArray(weatherData) ? weatherData[1] : null;
+        const maleM = Array.isArray(marineData) ? marineData[0] : marineData;
+        const laamuM = Array.isArray(marineData) ? marineData[1] : null;
+
+        if (maleW && maleW.current) {
+          const pNow = maleW.current.pressure_msl;
+          const pSeries = maleW.hourly.pressure_msl || [];
+          // Estimate 3-hour pressure change from past_hours=6 series
+          const p3hAgo = pSeries.length >= 4 ? pSeries[3] : pNow;
+          const delta3h = +(pNow - p3hAgo).toFixed(1);
+
+          document.getElementById("malePressureVal").textContent = `${pNow.toFixed(1)} hPa`;
+          document.getElementById("maleWindVal").textContent = `${Math.round(maleW.current.wind_speed_10m)} km/h`;
+          document.getElementById("maleGustRainVal").textContent =
+            `Gusts: ${Math.round(maleW.current.wind_gusts_10m)} km/h • Rain: ${maleW.current.precipitation.toFixed(1)} mm/h`;
+
+          const trendEl = document.getElementById("malePressureTrend");
+          trendEl.textContent = `Δ3h: ${delta3h > 0 ? "+" : ""}${delta3h} hPa`;
+          if (delta3h <= -3.5) {
+            trendEl.className = "text-[10px] font-mono px-2 py-0.5 rounded-full bg-red-500/25 text-red-300 border border-red-500/40 font-bold";
+          }
+
+          drawSparkline("maleSparkline", pSeries.slice(0, 20), "#22d3ee");
+        }
+
+        if (maleM && maleM.current) {
+          const waveM = maleM.current.wave_height || 2.8;
+          const waveFt = (waveM * 3.28084).toFixed(1);
+          document.getElementById("maleWaveHeight").textContent = `${waveFt} ft`;
+          document.getElementById("maleWaveMeters").textContent = `(${waveM.toFixed(2)} m)`;
+          document.getElementById("maleSwellDetails").textContent =
+            `Swell Period: ${Math.round(maleM.current.swell_wave_period || 11)} s • Dir: ${Math.round(maleM.current.swell_wave_direction || 110)}°`;
+        }
+
+        if (laamuW && laamuW.current) {
+          const lpNow = laamuW.current.pressure_msl;
+          const lWaveFt = laamuM && laamuM.current ? (laamuM.current.wave_height * 3.28084).toFixed(1) : "11.5";
+          document.getElementById("laamuPressureVal").textContent = `${lpNow.toFixed(1)} hPa`;
+          document.getElementById("laamuWindVal").textContent = `${Math.round(laamuW.current.wind_speed_10m)} km/h`;
+          document.getElementById("laamuWaveVal").textContent =
+            `Seas: ${lWaveFt} ft • Gusts: ${Math.round(laamuW.current.wind_gusts_10m)} km/h`;
+          drawSparkline("laamuSparkline", (laamuW.hourly.pressure_msl || []).slice(0, 20), "#fb7185");
+        }
+
+        statusDot.className = "w-2 h-2 rounded-full bg-emerald-400";
+        const nowStr = new Date().toLocaleTimeString("en-US", { timeZone: "Indian/Maldives", hour12: false });
+        document.getElementById("lastTelemetrySync").textContent = `Last live sensor sync: ${nowStr} MVT (Open-Meteo Live)`;
+        autoRefreshSeconds = 300;
+      } catch (err) {
+        statusDot.className = "w-2 h-2 rounded-full bg-amber-400";
+        document.getElementById("lastTelemetrySync").textContent = "Using embedded IMD Advisory No. 14 baseline (Live sensor offline)";
+      }
+    }
+
+    // 4. REAL-TIME MVT CLOCK, CROSSING COUNTDOWN & 5-MINUTE AUTO-REFRESH TICKER
+    function startClocks() {
+      const crossingTargetUtc = Date.UTC(2026, 11, 11, 0, 0, 0); // Fri Dec 11, 05:00 MVT
+
+      setInterval(() => {
+        const now = new Date();
+        const mvtTime = now.toLocaleTimeString("en-US", {
+          timeZone: "Indian/Maldives",
+          hour12: false,
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit"
+        });
+        document.getElementById("liveMvtClock").textContent = `${mvtTime} MVT`;
+
+        // Countdown to Laamu-Thaa Crossing
+        const diffMs = crossingTargetUtc - now.getTime();
+        const cdEl = document.getElementById("crossingCountdown");
+        if (diffMs > 0) {
+          const hrs = Math.floor(diffMs / 3600000);
+          const mins = Math.floor((diffMs % 3600000) / 60000);
+          cdEl.textContent = `Crossing: ${hrs}h ${mins}m`;
+        } else {
+          cdEl.textContent = "CORE CROSSING ACTIVE";
+        }
+
+        // Auto-refresh countdown
+        autoRefreshSeconds--;
+        if (autoRefreshSeconds <= 0) {
+          autoRefreshSeconds = 300;
+          fetchLiveTelemetry(false);
+          if (selectedIndex === 9) {
+            renderMapLayers();
+            updateDashboardCards();
+          }
+        }
+        const m = String(Math.floor(autoRefreshSeconds / 60)).padStart(2, "0");
+        const s = String(autoRefreshSeconds % 60).padStart(2, "0");
+        document.getElementById("autoRefreshLabel").textContent = `Auto-sync: ${m}:${s}`;
+      }, 1000);
+    }
+
+    // Tab Switcher
+    function switchViewTab(tabName) {
+      const views = {
+        map: document.getElementById("viewMap"),
+        windy: document.getElementById("viewWindy"),
+        timings: document.getElementById("viewTimings")
+      };
+      const btns = {
+        map: document.getElementById("tabBtnMap"),
+        windy: document.getElementById("tabBtnWindy"),
+        timings: document.getElementById("tabBtnTimings")
+      };
+
+      Object.keys(views).forEach(key => {
+        if (key === tabName) {
+          views[key].classList.remove("hidden");
+          btns[key].className = "tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition bg-orange-500 text-white shadow";
+        } else {
+          views[key].classList.add("hidden");
+          btns[key].className = "tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition text-slate-300 hover:text-white";
+        }
+      });
+
+      if (tabName === "map") {
+        initMap();
+      }
+    }
+
+    // Boot Application on Window Load
+    window.addEventListener("load", () => {
+      initMap();
+      fetchLiveTelemetry(false);
+      startClocks();
+    });
+
+    window.addEventListener("resize", () => {
+      if (!document.getElementById("viewMap").classList.contains("hidden")) {
+        initMap();
+      }
+    });
+  </script>
+</body>
+</html>
